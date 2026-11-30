@@ -26,8 +26,8 @@ export const CLOUDINARY = {
 
 export const SHOP = {
   name: "90's Bwoy Clothing",
-  // DEMO: Salim's number for now (Deen asked). Going live: Deen's WhatsApp 233558338483 (055 833 8483).
-  whatsapp: "233577428684",
+  // Deen's WhatsApp (055 833 8483). Switched from Salim's demo number on 2026-11-30.
+  whatsapp: "233558338483",
   currency: "GH₵",
   area: "Accra",
   snapchat: "https://www.snapchat.com/add/deen_salim23",
