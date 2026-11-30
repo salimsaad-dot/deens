@@ -20,8 +20,8 @@ export const FIREBASE_CONFIG = {
 };
 
 export const CLOUDINARY = {
-  cloudName: "",
-  uploadPreset: "", // UNSIGNED preset, limited to a "deens" folder
+  cloudName: "rszr8xhk",  // Salim's Cloudinary (shared by clients; one folder each)
+  uploadPreset: "deens-shop",  // UNSIGNED preset → folder "deens", public IDs auto-generated
 };
 
 export const SHOP = {
