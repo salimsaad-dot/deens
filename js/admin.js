@@ -1,6 +1,7 @@
-// 90's Bwoy Clothing · owner page: add, edit, sell out (whole item or one size), pre-order, hide, delete.
+// 90's Bwoy Clothing · owner page: stock (add, edit, sell out, pre-order, hide, delete) and orders (status, deposit, delete).
 import { LIVE, CATEGORIES, CONDITIONS, MAX_PHOTOS, getProducts, saveProduct, setFlags, deleteProduct, uploadPhoto, resetPreview,
-  onOwner, signIn, signOut, money, fromPrice, samePrice, isSoldOut, cover, categoryLabel } from "./store.js";
+  onOwner, signIn, signOut, money, fromPrice, samePrice, isSoldOut, cover, categoryLabel,
+  ORDER_STATUSES, getOrders, updateOrder, deleteOrder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -232,8 +233,98 @@ $("edDelete").addEventListener("click", async () => {
   }
 });
 
+/* ---------- Orders ---------- */
+let orders = [];
+let oshow = "new";
+const NEXT = { new: "confirmed", confirmed: "paid", paid: "delivered" };
+const statusLabel = (id) => ORDER_STATUSES.find((s) => s.id === id)?.label ?? id;
+const when = (ms) => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function renderOrders() {
+  const count = (id) => orders.filter((o) => o.status === id).length;
+  const n = count("new");
+  $("newCount").textContent = n; $("newCount").hidden = !n;
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const sold = orders.filter((o) => (o.status === "paid" || o.status === "delivered") && o.createdAt >= monthStart.getTime());
+  $("ostats").textContent = `${orders.length} order${orders.length === 1 ? "" : "s"} · ${n} new · this month: ${money(sold.reduce((s, o) => s + o.total, 0))} paid or delivered (${sold.length})`;
+  const chips = [...ORDER_STATUSES.map((s) => ({ id: s.id, label: `${s.label} (${count(s.id)})` })), { id: "all", label: `All (${orders.length})` }];
+  $("ochips").innerHTML = chips.map((c) => `<button type="button" class="chip" role="tab" data-oshow="${c.id}" aria-selected="${c.id === oshow}">${esc(c.label)}</button>`).join("");
+  const list = orders.filter((o) => oshow === "all" || o.status === oshow);
+  $("olist").innerHTML = list.length ? list.map((o) => {
+    const hasPre = o.items.some((l) => l.pre), next = NEXT[o.status];
+    return `
+    <li class="ocard s-${esc(o.status)}">
+      <div class="ohead">
+        <b class="oref">#${esc(o.id)}</b>
+        <span class="muted">${esc(when(o.createdAt))}</span>
+        <i class="ostatus">${esc(statusLabel(o.status))}</i>
+      </div>
+      <p class="ocust"><b>${esc(o.name)}</b> · ${o.how === "Delivery" ? `Delivery to ${esc(o.area || "?")}` : "Pick up"} · via ${o.via === "whatsapp" ? "WhatsApp" : "Snapchat"}</p>
+      <ul class="oitems">${o.items.map((l) => `<li>${esc(l.name)} <span class="muted">(${esc([l.option === "One size" ? l.option : "size " + l.option, l.choice].filter(Boolean).join(", "))})</span> × ${l.qty}${l.pre ? ' <i class="b-pre">Pre-order</i>' : ""}<b>${money(l.price * l.qty)}</b></li>`).join("")}</ul>
+      <p class="ototal"><span>Total (before delivery)</span><b>${money(o.total)}</b></p>
+      ${o.note ? `<p class="onote"><b>Note:</b> ${esc(o.note)}</p>` : ""}
+      <div class="otools">
+        ${hasPre ? `<label class="switch small"><input type="checkbox" data-deposit="${esc(o.id)}"${o.depositPaid ? " checked" : ""}><span></span> Deposit paid</label>` : ""}
+        ${next ? `<button type="button" class="btn btn-dark" data-next="${esc(o.id)}">Mark ${esc(statusLabel(next).toLowerCase())}</button>` : ""}
+        <label class="ostatus-pick">Status
+          <select data-status="${esc(o.id)}">${ORDER_STATUSES.map((s) => `<option value="${s.id}"${s.id === o.status ? " selected" : ""}>${esc(s.label)}</option>`).join("")}</select>
+        </label>
+        <button type="button" class="link-btn danger" data-odel="${esc(o.id)}">Delete</button>
+      </div>
+    </li>`;
+  }).join("") : `<li class="muted empty">${oshow === "new" ? "No new orders right now." : "Nothing here."}</li>`;
+}
+
+async function reloadOrders() {
+  try { orders = await getOrders(); renderOrders(); }
+  catch { $("olist").innerHTML = `<li class="err">Couldn't load your orders. Check your internet and tap Refresh.</li>`; }
+}
+
+async function setOrder(id, changes, msg) {
+  const o = orders.find((x) => x.id === id);
+  try {
+    await updateOrder(id, changes);
+    Object.assign(o, changes); renderOrders(); toast(msg);
+  } catch {
+    toast("Couldn't save. Check your internet and try again."); renderOrders();
+  }
+}
+
+$("ochips").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-oshow]");
+  if (c) { oshow = c.dataset.oshow; renderOrders(); }
+});
+$("olist").addEventListener("click", async (e) => {
+  const nx = e.target.closest("[data-next]"), del = e.target.closest("[data-odel]");
+  if (nx) {
+    const o = orders.find((x) => x.id === nx.dataset.next), to = NEXT[o.status];
+    nx.disabled = true;
+    await setOrder(o.id, { status: to }, `#${o.id} marked ${statusLabel(to).toLowerCase()}`);
+  }
+  if (del && confirm(`Delete order #${del.dataset.odel}? Use this for fake or test orders. (A real order that fell through: set it to Cancelled instead.)`)) {
+    try { await deleteOrder(del.dataset.odel); orders = orders.filter((x) => x.id !== del.dataset.odel); renderOrders(); toast("Order deleted"); }
+    catch { toast("Couldn't delete. Check your internet and try again."); }
+  }
+});
+$("olist").addEventListener("change", async (e) => {
+  const st = e.target.closest("[data-status]"), dp = e.target.closest("[data-deposit]");
+  if (st) await setOrder(st.dataset.status, { status: st.value }, `#${st.dataset.status} is now ${statusLabel(st.value).toLowerCase()}`);
+  if (dp) await setOrder(dp.dataset.deposit, { depositPaid: dp.checked }, dp.checked ? `Deposit paid for #${dp.dataset.deposit}` : `Deposit unticked for #${dp.dataset.deposit}`);
+});
+$("orefresh").addEventListener("click", async () => { await reloadOrders(); toast("Up to date"); });
+
+/* ---------- Stock / Orders tabs ---------- */
+function goView(v) {
+  document.querySelectorAll(".otabs [data-view]").forEach((b) => (b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
+  $("stockView").hidden = v !== "stock"; $("ordersView").hidden = v !== "orders";
+  if (v === "orders") reloadOrders();
+  scrollTo(0, 0);
+}
+document.querySelector(".otabs").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) goView(b.dataset.view); });
+
 /* ---------- Start ---------- */
 $("previewStrip").hidden = LIVE;
+$("opreview").hidden = LIVE;
 $("reset").addEventListener("click", async () => {
   if (!confirm("Remove your changes and go back to the sample items?")) return;
   resetPreview(); await reload(); toast("Back to the samples");
@@ -252,7 +343,7 @@ onOwner((who) => {
   $("notAdmin").hidden = !who || ok;
   $("owner").hidden = !ok;
   $("signOut").hidden = !who || who.preview;
-  if (ok) reload();
+  if (ok) { reload(); reloadOrders(); }
 }).catch(() => {
   $("signin").hidden = false;
   $("signinErr").textContent = "Couldn't connect. Check your internet and refresh.";

@@ -43,15 +43,35 @@
   </section>
 
   <main class="wrap owner" id="owner" hidden>
-    <div class="owner-head">
-      <div>
-        <h1>My stock</h1>
-        <p class="muted" id="stats"></p>
+    <nav class="otabs" aria-label="Owner sections">
+      <button type="button" data-view="stock" aria-current="page">My stock</button>
+      <button type="button" data-view="orders">Orders <span class="ocount" id="newCount" hidden></span></button>
+    </nav>
+
+    <section id="stockView">
+      <div class="owner-head">
+        <div>
+          <h1>My stock</h1>
+          <p class="muted" id="stats"></p>
+        </div>
+        <button class="btn btn-dark" type="button" id="addBtn">+ Add item</button>
       </div>
-      <button class="btn btn-dark" type="button" id="addBtn">+ Add item</button>
-    </div>
-    <div class="chips" id="chips" role="tablist" aria-label="Show"></div>
-    <ul class="plist" id="plist" aria-live="polite"><li class="muted">Loading…</li></ul>
+      <div class="chips" id="chips" role="tablist" aria-label="Show"></div>
+      <ul class="plist" id="plist" aria-live="polite"><li class="muted">Loading…</li></ul>
+    </section>
+
+    <section id="ordersView" hidden>
+      <div class="owner-head">
+        <div>
+          <h1>Orders</h1>
+          <p class="muted" id="ostats"></p>
+        </div>
+        <button class="btn btn-line" type="button" id="orefresh">↻ Refresh</button>
+      </div>
+      <p class="muted small onote-top" id="opreview" hidden>Preview: orders sent from this phone show here. Once the shop is live, every customer's order shows here.</p>
+      <div class="chips" id="ochips" role="tablist" aria-label="Show orders"></div>
+      <ul class="olist" id="olist" aria-live="polite"><li class="muted">Loading…</li></ul>
+    </section>
   </main>
 
   <!-- Add / edit -->

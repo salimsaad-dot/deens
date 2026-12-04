@@ -145,6 +145,86 @@ export async function deleteProduct(id) {
   await fs.deleteDoc(fs.doc(db, "products", id));
 }
 
+/* ---------- Orders ----------
+   Every order sent from the bag is also saved here, so the owner has a list even when the
+   WhatsApp chat is gone. Anyone can CREATE an order (status "new"); only admins can
+   read, move it along (status, deposit paid) or delete it. Rules: ../backend/firestore.rules.
+   PREVIEW: orders are kept in this browser only (so the owner page on the same phone shows them). */
+export const ORDER_STATUSES = [
+  { id: "new", label: "New" },
+  { id: "confirmed", label: "Confirmed" },
+  { id: "paid", label: "Paid" },
+  { id: "delivered", label: "Delivered" },
+  { id: "cancelled", label: "Cancelled" },
+];
+const OKEY = "deens-orders-v1";
+function readOrders() {
+  try { const s = JSON.parse(localStorage.getItem(OKEY)); if (Array.isArray(s)) return s; } catch {}
+  return [];
+}
+function writeOrders(list) {
+  try { localStorage.setItem(OKEY, JSON.stringify(list.slice(0, 200))); } catch {}
+}
+
+/** Short code shown in the chat message and on the owner page, e.g. "7KQ2PX" (no 0/O/1/I). */
+export function newOrderRef() {
+  const abc = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  return [...crypto.getRandomValues(new Uint8Array(6))].map((x) => abc[x % abc.length]).join("");
+}
+
+export function cleanOrder(o) {
+  const t = (v, max) => String(v ?? "").trim().slice(0, max);
+  const items = (o.items || []).slice(0, 30).map((l) => ({
+    id: t(l.id, 60), name: t(l.name, 80), option: t(l.option, 20), choice: t(l.choice, 30),
+    qty: Math.max(1, Math.min(99, Math.round(Number(l.qty) || 1))),
+    price: Math.max(0, Math.round(Number(l.price) * 100) / 100), pre: Boolean(l.pre),
+  }));
+  if (!items.length) throw new Error("The bag is empty.");
+  return {
+    items,
+    total: Math.round(items.reduce((s, l) => s + l.price * l.qty, 0) * 100) / 100,
+    name: t(o.name, 60) || "Customer",
+    how: o.how === "Pick up" ? "Pick up" : "Delivery",
+    area: t(o.area, 120),
+    note: t(o.note, 300),
+    via: o.via === "whatsapp" ? "whatsapp" : "snapchat",
+    status: "new",
+    depositPaid: false,
+  };
+}
+
+/** Save a new order under its code. Never blocks the customer: callers ignore failures. */
+export async function saveOrder(ref, o) {
+  const data = cleanOrder(o);
+  if (!LIVE) { const list = readOrders(); list.unshift({ ...data, id: ref, createdAt: Date.now() }); writeOrders(list); return; }
+  const { fs, db } = await firebase();
+  await fs.setDoc(fs.doc(db, "orders", ref), { ...data, createdAt: fs.serverTimestamp() });
+}
+
+/** Owner page: newest first. */
+export async function getOrders() {
+  if (!LIVE) return readOrders();
+  const { fs, db } = await firebaseAuth();
+  const snap = await fs.getDocs(fs.query(fs.collection(db, "orders"), fs.orderBy("createdAt", "desc"), fs.limit(300)));
+  return snap.docs.map((d) => { const x = d.data(); return { ...x, id: d.id, createdAt: x.createdAt?.toMillis?.() ?? Date.now() }; });
+}
+
+/** Owner page: change status and/or depositPaid. */
+export async function updateOrder(id, changes) {
+  const ok = {};
+  if (ORDER_STATUSES.some((s) => s.id === changes.status)) ok.status = changes.status;
+  if (typeof changes.depositPaid === "boolean") ok.depositPaid = changes.depositPaid;
+  if (!LIVE) { const list = readOrders(); Object.assign(list.find((x) => x.id === id) || {}, ok); writeOrders(list); return; }
+  const { fs, db } = await firebaseAuth();
+  await fs.updateDoc(fs.doc(db, "orders", id), { ...ok, updatedAt: fs.serverTimestamp() });
+}
+
+export async function deleteOrder(id) {
+  if (!LIVE) return writeOrders(readOrders().filter((x) => x.id !== id));
+  const { fs, db } = await firebaseAuth();
+  await fs.deleteDoc(fs.doc(db, "orders", id));
+}
+
 /* ---------- Photos ---------- */
 /** Shrink a photo from the phone camera to a JPEG data URL. */
 export function shrinkPhoto(file, maxSide = 900, quality = 0.78) {

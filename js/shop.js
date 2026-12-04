@@ -1,5 +1,5 @@
 // 90's Bwoy Clothing · the shop page: items, bag, and the WhatsApp order.
-import { getProducts, CATEGORIES, SHOP, LIVE, money, fromPrice, samePrice, isSoldOut, cover, categoryLabel, isNew } from "./store.js";
+import { getProducts, CATEGORIES, SHOP, LIVE, money, fromPrice, samePrice, isSoldOut, cover, categoryLabel, isNew, newOrderRef, saveOrder } from "./store.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -202,7 +202,7 @@ checkout.querySelectorAll("input").forEach((el) => el.addEventListener("input", 
 }));
 
 /** The WhatsApp message Deen receives. In-stock items and pre-orders are listed separately. */
-export function orderText(lines, { name, how, area, note }) {
+export function orderText(lines, { name, how, area, note, ref }) {
   const row = (l, n) => {
     const what = [l.option === "One size" ? l.option : `size ${l.option}`, l.choice].filter(Boolean).join(", ");
     return `${n}. ${l.p.name} (${what}) × ${l.qty} = ${money(l.price * l.qty)}`;
@@ -219,6 +219,7 @@ export function orderText(lines, { name, how, area, note }) {
   out.push(how === "Delivery" ? `*Delivery to:* ${area}` : "*Pick up*");
   out.push(`*Name:* ${name}`);
   if (note) out.push(`*Note:* ${note}`);
+  if (ref) out.push(`*Order code:* ${ref}`);
   out.push("", how === "Delivery" ? "Please confirm my order, the delivery fee and how to pay. Thank you!" : "Please confirm my order, how to pay and where to pick up. Thank you!");
   return out.join("\n");
 }
@@ -238,7 +239,13 @@ checkout.addEventListener("submit", (e) => {
     return;
   }
   $("cErr").textContent = "";
-  window.open(wa(orderText(bagLines(), { name, how, area, note })), "_blank", "noopener");
+  const ref = newOrderRef();   // same code in the WhatsApp message and on Deen's Orders list
+  const lines = bagLines();
+  window.open(wa(orderText(lines, { name, how, area, note, ref })), "_blank", "noopener");
+  // Keep a copy for the owner's Orders list. Never blocks or bothers the customer.
+  saveOrder(ref, { name, how, area: how === "Delivery" ? area : "", note, via: "whatsapp",
+    items: lines.map((l) => ({ id: l.p.id, name: l.p.name, option: l.option, choice: l.choice, qty: l.qty, price: l.price, pre: l.pre })) })
+    .catch(() => {});
   checkout.hidden = true;
   $("sent").hidden = false;
 });
